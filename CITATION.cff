@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+message: "If you use this work, please cite it as below."
+type: software
+title: "fearcurve"
+abstract: "Market-implied probability distributions from option prices (Breeden-Litzenberger), validated against Black-Scholes."
+authors:
+  - family-names: Gappa
+    given-names: Emilio
+repository-code: "https://github.com/CH4RL3I/fearcurve"
+url: "https://gappa.me"
+license: MIT
+version: "v0.1.0"
+date-released: "2026-09-29"

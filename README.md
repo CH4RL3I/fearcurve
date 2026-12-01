@@ -80,4 +80,12 @@ examples/  generate_spx_smile.py, spx_like.csv
 tests/     validation and I/O tests
 ```
 
+## Disclaimer
+
+Research code, written to answer one question and report the result. Nothing here is investment advice. This project is not affiliated with or endorsed by any company, platform or data provider named in it.
+
 MIT licence, Emilio Gappa 2026.
+
+---
+
+Built and maintained by [Emilio Gappa](https://gappa.me) · [LinkedIn](https://www.linkedin.com/in/emiliogappa/)
