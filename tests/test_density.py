@@ -4,6 +4,8 @@ The key check: quotes generated from Black-Scholes must give back the analytic l
 Every scenario is priced from a known model, so the "truth" never depends on the code under test.
 """
 
+from statistics import NormalDist
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -73,6 +75,14 @@ def test_implied_vol_rejects_arbitrage_prices():
     assert np.isnan(implied_vol(1e6, F, 130.0, T, R))
 
 
+@pytest.mark.parametrize("sigma", [1e-5, 5.5])
+def test_implied_vol_returns_nan_for_prices_outside_the_solver_bracket(sigma):
+    # ATM Black-76 call at expiry horizon 1 and zero rates.
+    price = 100.0 * (2 * NormalDist().cdf(sigma / 2) - 1)
+
+    assert np.isnan(implied_vol(price, 100.0, 100.0, 1.0, 0.0))
+
+
 def test_lognormal_pdf_has_forward_mean_and_unit_mass():
     K = np.linspace(1, 600, 200_000)
     q = lognormal_pdf(K, F, SIGMA, T)
@@ -92,6 +102,36 @@ def test_recovers_black_scholes_density():
     assert d.negative_mass > -1e-6
 
 
+def test_density_uses_supplied_forward_for_unpaired_quotes_and_infers_spot():
+    quotes = make_quotes(flat)
+    quotes = quotes[
+        ((quotes["type"] == "put") & (quotes["strike"] < F))
+        | ((quotes["type"] == "call") & (quotes["strike"] >= F))
+    ]
+
+    density = estimate_density(quotes, T, R, forward=F, div_yield=DIV, method="spline", n_grid=401)
+
+    assert density.forward == pytest.approx(F)
+    assert density.spot == pytest.approx(S0)
+    assert density.rate == R
+    assert density.smile.method == "spline"
+    assert density.strikes.size == 399
+
+
+def test_density_records_discarded_mass_on_a_nonuniform_strike_grid(monkeypatch):
+    strikes = np.array([80.0, 90.0, 110.0, 130.0])
+    raw_pdf = np.array([0.0, -0.02, 0.04, 0.0])
+    monkeypatch.setattr("rnd.density.density_from_smile", lambda *args: (strikes, raw_pdf))
+
+    density = estimate_density(make_quotes(flat), T, R, spot=93.0)
+
+    assert density.spot == 93.0
+    assert density.raw_integral == pytest.approx(0.8)
+    assert density.negative_mass == pytest.approx(-0.3)
+    np.testing.assert_allclose(density.pdf, [0.0, 0.0, 0.05, 0.0])
+    assert trapezoid(density.pdf, density.strikes) == pytest.approx(1.0)
+
+
 def test_probabilities_match_lognormal_cdf():
     from scipy.stats import norm
 
@@ -100,6 +140,7 @@ def test_probabilities_match_lognormal_cdf():
     for x in (0.9 * S0, S0, 1.1 * S0):
         expected = norm.cdf((np.log(x / F) + 0.5 * sd**2) / sd)
         assert d.prob_below(x) == pytest.approx(expected, abs=2e-3)
+        assert d.prob_above(x) == pytest.approx(1.0 - expected, abs=2e-3)
 
 
 @pytest.mark.parametrize("method", ["poly", "spline"])
@@ -176,6 +217,20 @@ def test_smile_uses_otm_options_only():
     pts = smile_points(make_quotes(flat), T, R)
     assert np.allclose(pts.iv, SIGMA, atol=1e-6)
     assert len(pts.strikes) == len(STRIKES)  # exactly one option per strike
+
+
+def test_smile_accepts_six_points_uses_the_atm_call_and_drops_bad_prices():
+    strikes = [84.0, 88.0, 96.0, F, 110.0, 120.0]
+    quotes = make_quotes(flat, strikes=strikes)
+    quotes.loc[(quotes["strike"] == F) & (quotes["type"] == "put"), "mid"] *= 1.5
+    invalid = pd.DataFrame({"strike": [125.0], "type": ["call"], "mid": [1e6]})
+    quotes = pd.concat([invalid, quotes.iloc[::-1]], ignore_index=True)
+
+    points = smile_points(quotes, T, R, forward=F)
+
+    np.testing.assert_array_equal(points.strikes, strikes)
+    np.testing.assert_allclose(points.k, np.log(np.array(strikes) / F))
+    np.testing.assert_allclose(points.iv, SIGMA, atol=1e-9)
 
 
 def test_dropping_the_discount_factor_would_be_caught():
