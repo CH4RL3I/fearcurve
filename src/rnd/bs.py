@@ -8,13 +8,14 @@ from scipy.special import ndtr
 
 
 def black_price(F, K, T, sigma, r, is_call=True):
-    """Discounted Black-76 price of a European option on forward ``F``."""
+    """Discounted Black-76 price, including intrinsic value at zero total volatility."""
     F, K, sigma = np.broadcast_arrays(*(np.asarray(x, dtype=float) for x in (F, K, sigma)))
     sd = sigma * np.sqrt(T)
-    d1 = (np.log(F / K) + 0.5 * sd**2) / sd
+    zero_sd = sd == 0
+    d1 = (np.log(F / K) + 0.5 * sd**2) / np.where(zero_sd, 1.0, sd)
     d2 = d1 - sd
     df = np.exp(-r * T)
-    call = df * (F * ndtr(d1) - K * ndtr(d2))
+    call = df * np.where(zero_sd, np.maximum(F - K, 0.0), F * ndtr(d1) - K * ndtr(d2))
     return call if is_call else call - df * (F - K)
 
 

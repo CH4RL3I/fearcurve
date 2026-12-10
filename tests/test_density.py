@@ -50,6 +50,24 @@ def test_implied_vol_roundtrip():
         assert implied_vol(p, F, 110.0, T, R, kind) == pytest.approx(0.31, abs=1e-9)
 
 
+@pytest.mark.parametrize("is_call", [True, False], ids=["call", "put"])
+def test_black_price_broadcasts_the_zero_volatility_limit(is_call):
+    with np.errstate(divide="raise", invalid="raise"):
+        prices = black_price(
+            100.0, [90.0, 100.0, 110.0, 100.0], 1.0, [0.0, 0.0, 0.0, 0.2], np.log(2), is_call
+        )
+
+    # Discount factor is 1/2. For the nonzero-vol ATM quote, Phi(0.1) = 0.5398278373.
+    intrinsic = [5.0, 0.0, 0.0] if is_call else [0.0, 0.0, 5.0]
+    np.testing.assert_allclose(prices, [*intrinsic, 3.98278373])
+
+
+def test_black_price_at_expiry_is_intrinsic():
+    with np.errstate(divide="raise", invalid="raise"):
+        prices = black_price([90.0, 100.0, 110.0], 100.0, 0.0, 0.2, 0.03)
+    np.testing.assert_array_equal(prices, [0.0, 0.0, 10.0])
+
+
 def test_implied_vol_rejects_arbitrage_prices():
     assert np.isnan(implied_vol(0.0, F, 130.0, T, R))
     assert np.isnan(implied_vol(1e6, F, 130.0, T, R))
@@ -129,6 +147,29 @@ def test_skewed_smile_matches_reference_density():
 
 def test_forward_from_put_call_parity():
     assert estimate_forward(make_quotes(flat), T, R) == pytest.approx(F, rel=1e-9)
+
+
+def test_forward_uses_median_of_three_nearest_paired_strikes():
+    quotes = pd.DataFrame(
+        [
+            (70, "call", 34.0),
+            (70, "put", 4.0),
+            (90, "call", 8.25),
+            (90, "call", 10.25),
+            (90, "put", 4.0),
+            (100, "call", 4.25),
+            (100, "put", 4.0),
+            (110, "call", 4.0),
+            (110, "put", 8.0),
+            (150, "call", 4.0),
+            (150, "put", 24.0),
+            (101, "call", 4.0),
+        ],
+        columns=["strike", "type", "mid"],
+    )
+
+    # The nearest three pairs imply forwards of 100.5, 102, and 100.5 at df = 1/2.
+    assert estimate_forward(quotes, T=1.0, r=np.log(2)) == pytest.approx(100.5)
 
 
 def test_smile_uses_otm_options_only():
