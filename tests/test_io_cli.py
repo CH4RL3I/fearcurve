@@ -1,3 +1,4 @@
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -25,6 +26,36 @@ def test_loader_requires_price_columns(tmp_path):
     p = tmp_path / "q.csv"
     p.write_text("strike,type,expiry\n100,call,2026-12-18\n")
     with pytest.raises(ValueError, match="mid"):
+        load_quotes(p)
+
+
+def test_loader_accepts_only_positive_mid_quotes_without_bid_or_ask(tmp_path):
+    p = tmp_path / "mid.csv"
+    p.write_text(
+        "Strike , Type,Expiry,Mid,Spot\n"
+        "90, P ,2026-12-18T16:30:00,0.0,98\n"
+        "100, Call ,2026-12-18T16:30:00,3.75,98\n"
+        "110,P,2026-12-18T16:30:00,-0.5,98\n",
+        encoding="utf-8",
+    )
+
+    q = load_quotes(p)
+
+    assert q.index.tolist() == [0]
+    assert q[["strike", "type", "expiry", "mid", "spot"]].iloc[0].tolist() == [
+        100,
+        "call",
+        datetime(2026, 12, 18),
+        3.75,
+        98,
+    ]
+
+
+def test_loader_reports_a_missing_required_column(tmp_path):
+    p = tmp_path / "missing_strike.csv"
+    p.write_text("type,expiry,mid\ncall,2026-12-18,3.75\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="missing columns.*strike"):
         load_quotes(p)
 
 
